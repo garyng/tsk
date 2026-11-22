@@ -399,6 +399,33 @@ export function linkTask(lines: readonly string[], id: string, path: string): Op
 }
 
 /**
+ * Drop the task's `[[path]]` links, any `#heading` on them included, with the
+ * space before each: {@link linkTask}'s way back, so a renamed file's link can
+ * go (`rewordTask` keeps every link the new text leaves out). Refuses to leave
+ * the task with no text.
+ */
+export function unlinkTask(lines: readonly string[], id: string, path: string): OpResult {
+    const target = path.trim();
+    return editLine(lines, id, (line) => {
+        const range = taskContentRange(line);
+        if (!range) return line;
+        const content = line.slice(range.start, range.end);
+        let kept = content;
+        for (const span of wikiLinkSpans(content).reverse()) {
+            if (span.path !== target) continue;
+            const before = kept.slice(0, span.startCol).trimEnd();
+            const after = kept.slice(span.endCol);
+            kept = before === '' ? after.trimStart() : `${before}${after}`;
+        }
+        if (kept === content) return line;
+        if (kept.trim() === '') {
+            throw new TaskOpError(`[[${target}]] is all of @id:${id}'s text; reword it first`);
+        }
+        return `${line.slice(0, range.start)}${kept}${line.slice(range.end)}`;
+    });
+}
+
+/**
  * Replace the task's text — the words between the marker and the metadata —
  * keeping the rest of the line byte for byte. A `[[link]]` the new text leaves
  * out is kept, appended where {@link linkTask} writes one, so rewording a

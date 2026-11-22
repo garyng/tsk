@@ -27,6 +27,7 @@ import {
     removeDependencies,
     rewordTask,
     TaskOpError,
+    unlinkTask,
 } from '../lib/task-ops';
 import {
     buildTaskTree,
@@ -72,6 +73,8 @@ export const USAGE = `tsk: track work in a .tsk file
   tsk ready [<id>] [--all]          what can start now: under the focus's top-level task, <id>,
                                     or the whole file (--all)
   tsk link <id> <path>              add a [[path]] link to the task
+  tsk unlink <id> <path>            drop the task's [[path]] link (a renamed file: unlink the old,
+                                    link the new)
   tsk reword <id> <text>            change the task's text; its [[links]] and metadata stay
   tsk move <id> --under <id> | --root
                                     move <id>, with everything under it, to be the last child of
@@ -392,6 +395,12 @@ export async function main(given: CliIo): Promise<number> {
                 const id = idArg(0);
                 const target = arg(1, 'the path');
                 await change((lines) => linkTask(lines, id, target), 'linked');
+                return 0;
+            }
+            case 'unlink': {
+                const id = idArg(0);
+                const target = arg(1, 'the path');
+                await change((lines) => unlinkTask(lines, id, target), 'unlinked');
                 return 0;
             }
             case 'reword': {

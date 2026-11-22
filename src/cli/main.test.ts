@@ -303,6 +303,18 @@ describe('tsk command line', () => {
         );
     });
 
+    it('unlinks a renamed file, then links the new one', async () => {
+        await tsk('add "the plan" --root --link plans/old.md');
+        expect((await tsk('unlink tsk:t0000001 plans/old.md')).out).toBe(
+            'unlinked  [ ] t0000001 the plan',
+        );
+        expect((await tsk('link t0000001 plans/new.md')).out).toBe(
+            'linked  [ ] t0000001 the plan [[plans/new.md]]',
+        );
+        expect((await tsk('unlink t0000001 plans/old.md')).out).toMatch(/^unlinked \(no change\)/);
+        expect((await tsk('unlink t0000001')).err).toBe('tsk: unlink: missing the path');
+    });
+
     it('keeps several dependencies, drops one, and refuses a loop', async () => {
         for (const t of ['a', 'b', 'c']) await tsk(`add "${t}" --root`);
         expect((await tsk('dep t0000003 --on t0000001 --on t0000002')).out).toBe(

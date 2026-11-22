@@ -351,7 +351,7 @@ tsk delegate <id> --to alpha # hand a task to a subagent; the focus stays
 tsk commit                   # commit the file whole, the message naming each session's changes
 ```
 
-`tsk --help` lists the rest (`focus`, `park`, `cancel`, `dep --off`, `link`, `show`, `ls`). Every task it writes is an ordinary tsk line, so the file stays readable and editable by hand, and the extension sees the changes like any other.
+`tsk --help` lists the rest (`focus`, `park`, `cancel`, `dep --off`, `link`, `unlink`, `show`, `ls`): a renamed file's link is `tsk unlink <id> <old path>`, then `tsk link <id> <new path>`, since `reword` keeps every link the new text leaves out. Every task it writes is an ordinary tsk line, so the file stays readable and editable by hand, and the extension sees the changes like any other.
 
 - **Which file:** `--file`, else `TSK_FILE`, else the nearest `claude.tsk` above the working directory.
 - **Which task:** an `<id>`, and the ids `--under`, `--on` and `--off` take, can be written `tsk:<id>`, as a reply or a plan names a task and Alt+Click copies one. A task's text keeps it.

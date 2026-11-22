@@ -15,6 +15,7 @@ import {
     removeDependencies,
     rewordTask,
     TaskOpError,
+    unlinkTask,
 } from './task-ops';
 import { buildTaskTree } from './task-tree';
 
@@ -291,6 +292,32 @@ describe('addDependencies / removeDependencies and linkTask', () => {
         expect(linked[0]).toBe('- [ ] a [[plans/x.md]] <!-- @id:a -->');
         expect(linkTask(linked, 'a', 'plans/x.md').changed).toBe(false);
         expect(() => linkTask(lines, 'a', 'bad]]path')).toThrow(/not a linkable path/);
+    });
+});
+
+describe('unlinkTask', () => {
+    const task = (text: string) => [`- [ ] ${text} <!-- @id:a -->`];
+    const unlinked = (text: string, path: string) => unlinkTask(task(text), 'a', path).lines[0];
+
+    it('drops the link and the space before it, wherever it is, keeping the others', () => {
+        expect(unlinked('plan [[old.md]] [[new.md]]', 'old.md')).toBe(
+            '- [ ] plan [[new.md]] <!-- @id:a -->',
+        );
+        expect(unlinked('[[old.md]] plan', 'old.md')).toBe('- [ ] plan <!-- @id:a -->');
+        expect(unlinked('see [[old.md]] then', 'old.md')).toBe('- [ ] see then <!-- @id:a -->');
+    });
+
+    it('drops each link to the path, with a heading or without', () => {
+        expect(unlinked('a [[old.md#Phase 2]] b [[old.md]]', 'old.md')).toBe(
+            '- [ ] a b <!-- @id:a -->',
+        );
+    });
+
+    it("changes nothing when the task doesn't link there, and refuses to leave it no text", () => {
+        expect(unlinkTask(task('plan [[new.md]]'), 'a', 'old.md').changed).toBe(false);
+        expect(() => unlinkTask(task('[[old.md]]'), 'a', 'old.md')).toThrow(
+            "[[old.md]] is all of @id:a's text; reword it first",
+        );
     });
 });
 
