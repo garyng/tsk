@@ -40,6 +40,7 @@ import {
 import { commitTaskFile } from './commit';
 import { copyClicked } from './copy-clicked';
 import { formatList, formatReady, formatShow, formatTrail, label } from './format';
+import { inMainCheckout } from './main-checkout';
 import { selectClicked, type Tmux } from './select-clicked';
 import { sessionStart } from './session-hook';
 import { showInTui } from './show-in-tui';
@@ -68,8 +69,8 @@ export const USAGE = `tsk: track work in a .tsk file
   tsk done [<id>]                   finish <id> (default: the focus); focus falls back to its parent
   tsk park [<id>]                   put <id> back to [ ] for later (default: the focus)
   tsk cancel <id>
-  tsk dep <id> --on <other>…        <id> can't start until <other> is done (repeat --on, or a,b)
-  tsk dep <id> --off <other>…       drop those dependencies
+  tsk dep <id> --on <a>,<b>         <id> can't start until a and b are done (or repeat --on)
+  tsk dep <id> --off <a>,<b>        drop those dependencies
   tsk ready [<id>] [--all]          what can start now: under the focus's top-level task, <id>,
                                     or the whole file (--all)
   tsk link <id> <path>              add a [[path]] link to the task
@@ -99,7 +100,8 @@ export const USAGE = `tsk: track work in a .tsk file
 an <id> can be written tsk:<id>, as replies and plans write one.
 
 options:
-  --file <path>     the .tsk file (or TSK_FILE; default: the nearest ${DEFAULT_FILE_NAME} above the working directory)
+  --file <path>     the .tsk file (or TSK_FILE; default: the nearest ${DEFAULT_FILE_NAME} above the working directory;
+                    in a git worktree, above the same folder in the main checkout)
   --session <id>    the session (or TSK_SESSION, else CLAUDE_CODE_SESSION_ID); first 8 characters kept`;
 
 export interface CliIo {
@@ -120,6 +122,34 @@ export interface CliIo {
 
 class UsageError extends Error {}
 
+/**
+ * How many arguments each command takes after its name, so a word too many is
+ * refused instead of dropped. `push`, `add` and `reword` join theirs into the text.
+ */
+const ARG_COUNT: ReadonlyMap<string, number> = new Map(
+    Object.entries({
+        commit: 0,
+        trail: 0,
+        tui: 0,
+        'tmux-pane': 0,
+        ls: 0,
+        'select-clicked': 0,
+        'copy-clicked': 0,
+        session: 1,
+        delegate: 1,
+        focus: 1,
+        done: 1,
+        cancel: 1,
+        park: 1,
+        dep: 1,
+        ready: 1,
+        show: 1,
+        move: 1,
+        link: 2,
+        unlink: 2,
+    }),
+);
+
 /** A task's id as given: `tsk:<id>`, as replies and plans write one, or the id alone. */
 export function taskIdOf(given: string): string {
     return given.startsWith('tsk:') ? given.slice('tsk:'.length) : given;
@@ -128,7 +158,7 @@ export function taskIdOf(given: string): string {
 export function resolveFile(flag: string | undefined, env: CliIo['env'], cwd: string): string {
     const named = flag ?? env.TSK_FILE;
     if (named) return path.resolve(cwd, named);
-    for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    for (let dir = inMainCheckout(cwd); ; dir = path.dirname(dir)) {
         const candidate = path.join(dir, DEFAULT_FILE_NAME);
         if (fs.existsSync(candidate)) return candidate;
         if (path.dirname(dir) === dir) break;
@@ -180,6 +210,11 @@ export async function main(given: CliIo): Promise<number> {
         if (values.help || command === undefined || command === 'help') {
             io.out(USAGE);
             return 0;
+        }
+        const extra = args[ARG_COUNT.get(command) ?? Number.POSITIVE_INFINITY];
+        if (extra !== undefined) {
+            const hint = command === 'dep' ? '; write several ids as --on a,b' : '';
+            throw new UsageError(`${command}: unexpected "${extra}"${hint}`);
         }
         if (command === 'session') {
             if (args[0] !== 'start')

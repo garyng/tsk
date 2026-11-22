@@ -342,7 +342,7 @@ tsk push "fix the parser"    # start a sidetrack under what you're doing, and fo
 tsk add "write a test"       # queue a task for later, under the focus
 tsk done                     # finish the focus; focus falls back to its parent
 tsk trail                    # root → focus, and everything still open
-tsk dep <id> --on <a> --on <b>   # <id> can't start until a and b are done
+tsk dep <id> --on <a>,<b>    # <id> can't start until a and b are done
 tsk ready                    # what can start now, in the focus's plan
 tsk reword <id> "new text"   # change a task's text; its [[links]] and metadata stay
 tsk move <id> --under <p>    # move a task, with everything under it, to the end of p's; its id stays,
@@ -353,7 +353,7 @@ tsk commit                   # commit the file whole, the message naming each se
 
 `tsk --help` lists the rest (`focus`, `park`, `cancel`, `dep --off`, `link`, `unlink`, `show`, `ls`): a renamed file's link is `tsk unlink <id> <old path>`, then `tsk link <id> <new path>`, since `reword` keeps every link the new text leaves out. Every task it writes is an ordinary tsk line, so the file stays readable and editable by hand, and the extension sees the changes like any other.
 
-- **Which file:** `--file`, else `TSK_FILE`, else the nearest `claude.tsk` above the working directory.
+- **Which file:** `--file`, else `TSK_FILE`, else the nearest `claude.tsk` above the working directory. In a linked git worktree it looks above the same folder in the main checkout instead: the worktree's own `claude.tsk` is a copy from where its branch began, which no other session sees and which `tsk commit` would commit onto the branch. A submodule keeps the plain lookup.
 - **Which task:** an `<id>`, and the ids `--under`, `--on` and `--off` take, can be written `tsk:<id>`, as a reply or a plan names a task and Alt+Click copies one. A task's text keeps it.
 - **Which session:** `--session`, else `TSK_SESSION`, else `CLAUDE_CODE_SESSION_ID`, shortened to 8 characters. A task carries `@session:<id>` for the session that last took it on, and `@focused:<time>` for when — to the millisecond, so two calls in the same second still say which came last.
 - **Focus is worked out from the file:** a session's focus is its in-progress task with the latest `@focused`, so finishing or parking it falls back to the next one — normally its parent — and nothing is stored outside the file.

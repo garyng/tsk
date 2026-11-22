@@ -315,6 +315,27 @@ describe('tsk command line', () => {
         expect((await tsk('unlink t0000001')).err).toBe('tsk: unlink: missing the path');
     });
 
+    it('refuses a word too many, changing nothing, and joins the words of a text', async () => {
+        await tsk('add "a" --root');
+        await tsk('add "b" --root');
+        const before = fs.readFileSync(file, 'utf8');
+        for (const [cmd, extra] of [
+            ['done t0000001 t0000002', 't0000002'],
+            ['focus t0000001 t0000002', 't0000002'],
+            ['link t0000001 plans/a.md plans/b.md', 'plans/b.md'],
+            ['trail now', 'now'],
+        ] as const) {
+            const verb = cmd.split(' ')[0];
+            expect(await tsk(cmd)).toMatchObject({
+                code: 1,
+                err: `tsk: ${verb}: unexpected "${extra}"`,
+            });
+        }
+        expect(fs.readFileSync(file, 'utf8')).toBe(before);
+        expect((await tsk('add three words --root')).out).toMatch(/ three words$/);
+        expect((await tsk('reword t0000003 two words')).out).toMatch(/ two words$/);
+    });
+
     it('keeps several dependencies, drops one, and refuses a loop', async () => {
         for (const t of ['a', 'b', 'c']) await tsk(`add "${t}" --root`);
         expect((await tsk('dep t0000003 --on t0000001 --on t0000002')).out).toBe(
@@ -331,6 +352,11 @@ describe('tsk command line', () => {
             'dep  [ ] t0000003 c  (depends on t0000002)',
         );
         expect((await tsk('dep t0000003')).err).toMatch(/--on <id> or --off <id>/);
+        expect(await tsk('dep t0000003 --on t0000002 t0000001')).toMatchObject({
+            code: 1,
+            err: 'tsk: dep: unexpected "t0000001"; write several ids as --on a,b',
+        });
+        expect((await tsk('show t0000003')).out).toContain('depends on:\n    [ ] t0000002 b\n');
         expect((await tsk('show t0000002')).out).toContain('needed by:\n    [ ] t0000003 c');
     });
 
