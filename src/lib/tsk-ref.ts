@@ -53,3 +53,8 @@ export function shownRefs(line: string, markerOf: (id: string) => Marker | undef
     }
     return out;
 }
+
+/** The ref of `refs` whose `tsk:<id>` covers `character`, as a hover asks. */
+export function refAt<T extends TaskRef>(refs: readonly T[], character: number): T | undefined {
+    return refs.find((r) => character >= r.start && character < r.end);
+}

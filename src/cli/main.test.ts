@@ -244,6 +244,34 @@ describe('tsk command line', () => {
         expect((await tsk('move --root')).err).toBe('tsk: move: missing the task id');
     });
 
+    it('takes tsk:<id> wherever it takes an id, and keeps it in a task text', async () => {
+        await tsk('add "plan" --root');
+        await tsk('add "tsk:x is broken" --under tsk:t0000001');
+        await tsk('add "other" --root');
+        expect(tasks()[1]).toMatchObject({ indent: '  ', content: 'tsk:x is broken' });
+        expect((await tsk('dep tsk:t0000002 --on tsk:t0000003')).out).toContain(
+            '(depends on t0000003)',
+        );
+        expect((await tsk('dep tsk:t0000002 --off tsk:t0000003')).out).toContain(
+            '(no dependencies)',
+        );
+        expect((await tsk('focus tsk:t0000002')).out).toMatch(/^focus {2}\[\/\] t0000002 /);
+        expect((await tsk('show tsk:t0000002')).out).toContain('  2 [/] t0000002 tsk:x is broken');
+        expect((await tsk('ready tsk:t0000003')).out).toBe(
+            'ready under [ ] t0000003 other:\n    [ ] t0000003 other',
+        );
+        expect((await tsk('link tsk:t0000003 plans/x.md')).code).toBe(0);
+        expect((await tsk('reword tsk:t0000003 renamed')).out).toBe(
+            'reworded  [ ] t0000003 renamed [[plans/x.md]]',
+        );
+        expect((await tsk('move tsk:t0000002 --under tsk:t0000003')).out).toContain(
+            '(under t0000003)',
+        );
+        expect((await tsk('delegate tsk:t0000002 --to alpha')).code).toBe(0);
+        expect((await tsk('done tsk:t0000002')).out).toMatch(/^done {2}\[x\] t0000002 /);
+        expect((await tsk('cancel tsk:t0000001')).out).toMatch(/^cancelled {2}\[!\] t0000001 /);
+    });
+
     it('says where a [>] went, and where a task was before each move', async () => {
         await tsk('add "old root" --root');
         await tsk('add "mover" --under t0000001');

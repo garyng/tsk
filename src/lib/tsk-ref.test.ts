@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Marker } from './markers';
-import { isGeneratedIdShape, shownRefs, taskRefsIn } from './tsk-ref';
+import { isGeneratedIdShape, refAt, shownRefs, taskRefsIn } from './tsk-ref';
 
 describe('taskRefsIn', () => {
     it('finds each tsk:<id> with the offsets of the whole token', () => {
@@ -54,5 +54,19 @@ describe('shownRefs', () => {
 
     it('leaves out an unknown ref of another shape, as `task tsk:test` in prose', () => {
         expect(shownRefs('run task tsk:test, then task tsk:typecheck', markerOf)).toEqual([]);
+    });
+});
+
+describe('refAt', () => {
+    const refs = taskRefsIn('see tsk:abc and tsk:def.');
+    it('takes the ref whose tsk:<id> covers the column, from its first character to its last', () => {
+        expect(refAt(refs, 4)?.id).toBe('abc');
+        expect(refAt(refs, 10)?.id).toBe('abc');
+        expect(refAt(refs, 16)?.id).toBe('def');
+    });
+    it('takes none between refs or after the last', () => {
+        expect(refAt(refs, 11)).toBeUndefined();
+        expect(refAt(refs, 3)).toBeUndefined();
+        expect(refAt(refs, 23)).toBeUndefined();
     });
 });

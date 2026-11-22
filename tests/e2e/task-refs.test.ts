@@ -110,6 +110,30 @@ suite('tsk:<id> references', () => {
         assert.ok(await waitFor(() => markerAt('m3task1') === 'todo'));
     });
 
+    test('a ref’s hover offers to copy tsk:<id>, which puts it on the clipboard', async () => {
+        const hoverAt = async (line: number, character: number) => {
+            const hovers = await vscode.commands.executeCommand<vscode.Hover[]>(
+                'vscode.executeHoverProvider',
+                plan.uri,
+                new vscode.Position(line, character),
+            );
+            return (hovers ?? [])
+                .flatMap((h) => h.contents)
+                .map((c) => (typeof c === 'string' ? c : c.value))
+                .filter((v) => v.includes('tsk.copyTaskRef'));
+        };
+        assert.deepStrictEqual(await hoverAt(1, 6), [
+            '[Copy `tsk:m3task3`](command:tsk.copyTaskRef?%5B%22m3task3%22%5D)',
+        ]);
+        // `tsk:test` is no ref, and prose isn't either.
+        assert.deepStrictEqual(await hoverAt(2, plan.lineAt(2).text.indexOf('tsk:test') + 1), []);
+        assert.deepStrictEqual(await hoverAt(0, 3), []);
+
+        await vscode.env.clipboard.writeText('');
+        await vscode.commands.executeCommand('tsk.copyTaskRef', 'm3task3');
+        assert.strictEqual(await vscode.env.clipboard.readText(), 'tsk:m3task3');
+    });
+
     test('following a link reveals the task', async () => {
         const editor = await vscode.window.showTextDocument(plan);
         editor.selection = new vscode.Selection(1, 6, 1, 6);

@@ -162,7 +162,7 @@ Coming **from Markdown**? **Tsk: Send All Markdown Tasks to Tsk File…** evacua
 
 Then run **Tsk: Reveal Task by ID** and paste it: it opens the task wherever it is. Outside VS Code, a `vscode://garyng.tsk/open?id=copy-demo` link does the same.
 
-Or name it as a plan would — tsk:copy-demo — and Ctrl+Click: the marker after it follows the task. Tick the task above and watch it change.
+Or name it as a plan would — tsk:copy-demo — and Ctrl+Click: the marker after it follows the task. Tick the task above and watch it change. Hover it for **Copy `tsk:copy-demo`**.
 
 A plan's preview shows them too: open [[plan-sample.md]], then its preview (`Ctrl+Shift+V`).
 

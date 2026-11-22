@@ -93,6 +93,8 @@ export const USAGE = `tsk: track work in a .tsk file
                                     tmux's Alt+Click: copy the tsk:<id> under the mouse, whole, to
                                     that client's clipboard
 
+an <id> can be written tsk:<id>, as replies and plans write one.
+
 options:
   --file <path>     the .tsk file (or TSK_FILE; default: the nearest ${DEFAULT_FILE_NAME} above the working directory)
   --session <id>    the session (or TSK_SESSION, else CLAUDE_CODE_SESSION_ID); first 8 characters kept`;
@@ -114,6 +116,11 @@ export interface CliIo {
 }
 
 class UsageError extends Error {}
+
+/** A task's id as given: `tsk:<id>`, as replies and plans write one, or the id alone. */
+export function taskIdOf(given: string): string {
+    return given.startsWith('tsk:') ? given.slice('tsk:'.length) : given;
+}
 
 export function resolveFile(flag: string | undefined, env: CliIo['env'], cwd: string): string {
     const named = flag ?? env.TSK_FILE;
@@ -236,6 +243,8 @@ export async function main(given: CliIo): Promise<number> {
             if (v === undefined || v === '') throw new UsageError(`${command}: missing ${what}`);
             return v;
         };
+        const idArg = (i: number) => taskIdOf(arg(i, 'the task id'));
+        const under = values.under === undefined ? undefined : taskIdOf(values.under);
         const focusId = (tree: TaskTree): string => {
             const s = needSession();
             const focus = sessionFocus(tree, s);
@@ -296,8 +305,7 @@ export async function main(given: CliIo): Promise<number> {
                         const tree = buildTaskTree(lines);
                         const parentId = values.root
                             ? undefined
-                            : (values.under ??
-                              (session ? sessionFocus(tree, session)?.id : undefined));
+                            : (under ?? (session ? sessionFocus(tree, session)?.id : undefined));
                         let res = addTask(
                             lines,
                             { text, parentId, start: push, agent, session },
@@ -313,7 +321,7 @@ export async function main(given: CliIo): Promise<number> {
                 return 0;
             }
             case 'delegate': {
-                const id = arg(0, 'the task id');
+                const id = idArg(0);
                 const agent = values.to;
                 if (agent === undefined)
                     throw new UsageError('delegate: name the agent with --to <name>');
@@ -325,14 +333,14 @@ export async function main(given: CliIo): Promise<number> {
                 return 0;
             }
             case 'focus': {
-                const id = arg(0, 'the task id');
+                const id = idArg(0);
                 await change((lines) => focusTask(lines, id, session, deps), 'focus');
                 return 0;
             }
             case 'done':
             case 'cancel':
             case 'park': {
-                const named = args[0];
+                const named = args[0] === undefined ? undefined : taskIdOf(args[0]);
                 if (command === 'cancel' && !named)
                     throw new UsageError('cancel: missing the task id');
                 await change(
@@ -352,9 +360,9 @@ export async function main(given: CliIo): Promise<number> {
                 return 0;
             }
             case 'dep': {
-                const id = arg(0, 'the task id');
-                const on = parseIdList(values.on?.join(','));
-                const off = parseIdList(values.off?.join(','));
+                const id = idArg(0);
+                const on = parseIdList(values.on?.join(',')).map(taskIdOf);
+                const off = parseIdList(values.off?.join(',')).map(taskIdOf);
                 if (on.length === 0 && off.length === 0)
                     throw new UsageError('dep: name the dependencies with --on <id> or --off <id>');
                 await change(
@@ -371,7 +379,7 @@ export async function main(given: CliIo): Promise<number> {
             case 'ready': {
                 const tree = load();
                 let scope: TreeNode | undefined;
-                if (args[0]) scope = findNode(tree, args[0]);
+                if (args[0]) scope = findNode(tree, taskIdOf(args[0]));
                 else if (!values.all && session) {
                     const focus = sessionFocus(tree, session);
                     scope = focus ? pathTo(focus)[0] : undefined;
@@ -381,23 +389,23 @@ export async function main(given: CliIo): Promise<number> {
                 return 0;
             }
             case 'link': {
-                const id = arg(0, 'the task id');
+                const id = idArg(0);
                 const target = arg(1, 'the path');
                 await change((lines) => linkTask(lines, id, target), 'linked');
                 return 0;
             }
             case 'reword': {
-                const id = arg(0, 'the task id');
+                const id = idArg(0);
                 const text = [arg(1, 'the new text'), ...args.slice(2)].join(' ');
                 await change((lines) => rewordTask(lines, id, text), 'reworded');
                 return 0;
             }
             case 'move': {
-                const id = arg(0, 'the task id');
-                if (Boolean(values.root) === (values.under !== undefined)) {
+                const id = idArg(0);
+                if (Boolean(values.root) === (under !== undefined)) {
                     throw new UsageError('move: needs one of --under <id> and --root');
                 }
-                const parentId = values.root ? undefined : values.under;
+                const parentId = values.root ? undefined : under;
                 await change((lines) => moveTask(lines, id, parentId, deps, outside()), 'moved', {
                     parent: true,
                 });
@@ -424,7 +432,7 @@ export async function main(given: CliIo): Promise<number> {
                     io,
                 );
             case 'show': {
-                const id = arg(0, 'the task id');
+                const id = idArg(0);
                 const tree = load();
                 const node = findNode(tree, id);
                 if (values.tui) return await showInTui(id, node, file, session, io);

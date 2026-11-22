@@ -121,7 +121,7 @@ Every file in the workspace is offered, except the ones **git ignores** — the 
 
 ## Naming a task from a plan
 
-Write `tsk:<id>` in a Markdown file — a plan naming its tasks — or in a `.tsk` file, and it becomes a link that reveals the task (the tooltip is its text), with the task's **live marker** drawn after it: `tsk:5tdnqp74 [/]`, in the marker's colour, as a `.tsk` file shows it. The marker is redrawn whenever a `.tsk` file is rescanned, so a task finished from the command line shows as `[x]` in the open plan without touching the plan's text. An id no `.tsk` file has gets a muted `[?]` — a typo, or a task since deleted.
+Write `tsk:<id>` in a Markdown file — a plan naming its tasks — or in a `.tsk` file, and it becomes a link that reveals the task (the tooltip is its text, and the hover's **Copy `tsk:<id>`** puts it on the clipboard, `tsk:` and all), with the task's **live marker** drawn after it: `tsk:5tdnqp74 [/]`, in the marker's colour, as a `.tsk` file shows it. The marker is redrawn whenever a `.tsk` file is rescanned, so a task finished from the command line shows as `[x]` in the open plan without touching the plan's text. An id no `.tsk` file has gets a muted `[?]` — a typo, or a task since deleted.
 
 Every id the workspace knows is a link, whatever it looks like; an unknown one only when it has the shape `tsk`'s generated ids do (8 characters of its alphabet), so `task tsk:test` in prose stays plain.
 
@@ -354,6 +354,7 @@ tsk commit                   # commit the file whole, the message naming each se
 `tsk --help` lists the rest (`focus`, `park`, `cancel`, `dep --off`, `link`, `show`, `ls`). Every task it writes is an ordinary tsk line, so the file stays readable and editable by hand, and the extension sees the changes like any other.
 
 - **Which file:** `--file`, else `TSK_FILE`, else the nearest `claude.tsk` above the working directory.
+- **Which task:** an `<id>`, and the ids `--under`, `--on` and `--off` take, can be written `tsk:<id>`, as a reply or a plan names a task and Alt+Click copies one. A task's text keeps it.
 - **Which session:** `--session`, else `TSK_SESSION`, else `CLAUDE_CODE_SESSION_ID`, shortened to 8 characters. A task carries `@session:<id>` for the session that last took it on, and `@focused:<time>` for when — to the millisecond, so two calls in the same second still say which came last.
 - **Focus is worked out from the file:** a session's focus is its in-progress task with the latest `@focused`, so finishing or parking it falls back to the next one — normally its parent — and nothing is stored outside the file.
 - **Handing work to agents:** a subagent (or an in-process teammate) runs under its session's id, so its own `tsk` calls would move the session's focus. The session hands it the task instead: `tsk delegate <id> --to <name>`, or `--to <name>` on `push` / `add`, starts it with `@agent:<name>` and leaves the focus where it was (the focus itself falls back to the next). `tsk trail` lists the session's open tasks with agents in a block of their own, each with its agent's name, until `tsk done <id>` closes one on the agent's report; `tsk focus <id>` takes it back and `tsk park <id>` leaves it for later, each dropping `@agent`.

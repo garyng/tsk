@@ -289,4 +289,6 @@ export const INTERNAL_COMMANDS = {
      * sense outside a code-action invocation.
      */
     replaceBrokenReference: 'tsk.replaceBrokenReference',
+    /** The `tsk:<id>` hover's **Copy** link (`task-refs.ts`): takes the id, copies `tsk:<id>`. */
+    copyTaskRef: 'tsk.copyTaskRef',
 } as const satisfies Record<string, `tsk.${string}`>;
