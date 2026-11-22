@@ -9,7 +9,7 @@ Rules in this file apply to all work under `apps/tsk` (the `tsk` VSCode extensio
 
 ## Docs prose
 
-- Prose paragraphs in `.md` and `.tsk` files are **not hand-wrapped** — write each paragraph as one logical line and let the editor's word wrap own the display. (Biome's `lineWidth` governs JS/TS only, not Markdown.) Lists, tables, and code fences stay multi-line as usual.
+- Don't hard-wrap prose in `.md` or `.tsk` files: a paragraph, list item or table row is one line.
 - `docs/demo.tsk` is a learn-by-doing **tutorial**, not a feature checklist: terse, second-person, every example line live and interactive. Implementation detail belongs in `README.md`, not the demo.
 
 ## Tests
@@ -18,7 +18,3 @@ Rules in this file apply to all work under `apps/tsk` (the `tsk` VSCode extensio
   - **Unit (`vitest`)** for pure logic — parser, metadata serializer, nanoid alphabet, tag hierarchy resolver, graph builder, cache helpers, anything in `src/lib/**`. Place tests next to the code as `*.test.ts`.
   - **End-to-end (`@vscode/test-cli`)** for user-visible behavior — commands, keybindings, decorations, codelens, navigation, autocompletion, anything that requires a real VSCode host. Place tests under `tests/e2e/**/*.test.ts`.
 - When fixing a bug, add a failing test first; then make it pass.
-
-## Plan reference
-
-Plans live under the repo-root `plans/` directory, organized by phase. Work the most recent phase plan; as work progresses, update the milestone checkboxes there (`[ ]` → `[/]` while in progress → `[x]` when done).

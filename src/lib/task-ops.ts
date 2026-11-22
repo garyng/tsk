@@ -1,12 +1,14 @@
-import { cycleIfDepends } from './dependencies';
+import { cycleIfDepends, dependencies } from './dependencies';
 import { generateId } from './ids';
 import { GLYPH } from './markers';
+import { buildMoveStub, dedentBlock } from './move-task-logic';
 import { parseLine } from './parser';
 import { LIST_KEY } from './relationships';
 import { AGENT_KEY, FOCUSED_KEY, isOpen, SESSION_KEY, sessionOf } from './session-focus';
 import {
     buildTaskTree,
     indentLevel,
+    isAncestorOrSelf,
     lookupId,
     MAX_NEST_LEVELS,
     type OutsideFile,
@@ -249,17 +251,103 @@ export function addDependencies(
         if (!on) throw new TaskOpError(`no task with @id:${onId} in this file or beside it`);
         const loop = cycleIfDepends(tree, node, on);
         if (loop) {
-            const last = loop[loop.length - 1];
-            const inside = last && last !== node ? `, which is inside ${id}` : '';
-            const chain = [node, ...loop].map((n) => n.id ?? `line ${n.task.line + 1}`);
             throw new TaskOpError(
-                `${id} can't depend on ${onId}: that closes a loop, ${chain.join(' → ')}${inside}`,
+                `${id} can't depend on ${onId}: that closes a loop, ${describeLoop(node, loop)}`,
             );
         }
     }
     return editLine(lines, id, (line) =>
         onIds.reduce((l, onId) => addListEntry(l, LIST_KEY, onId), line),
     );
+}
+
+/** A loop `cycleIfDepends` found for `node`: the chain back to it, and whether it ends inside it. */
+function describeLoop(node: TreeNode, loop: readonly TreeNode[]): string {
+    const name = (n: TreeNode) => n.id ?? `line ${n.task.line + 1}`;
+    const last = loop[loop.length - 1];
+    const inside = last && last !== node ? `, which is inside ${name(node)}` : '';
+    return `${[node, ...loop].map(name).join(' → ')}${inside}`;
+}
+
+/** Each dependency in `tree` that closes a loop, keyed `<task>→<dependency>`, with the loop described. */
+function loopsIn(tree: TaskTree): Map<string, string> {
+    const loops = new Map<string, string>();
+    for (const node of tree.nodes) {
+        for (const dep of dependencies(tree, node)) {
+            const loop = dep.node && cycleIfDepends(tree, node, dep.node);
+            if (loop)
+                loops.set(`${node.id ?? node.task.content}→${dep.id}`, describeLoop(node, loop));
+        }
+    }
+    return loops;
+}
+
+/**
+ * Move a task, with everything under it, to be the last child of `parentId`
+ * (where {@link addTask} would put a new one), or a new root at the end of the
+ * file when it's undefined. Its run of lines ({@link subtreeEnd}: its block,
+ * notes included, and the flat sidetracks after it) is re-based to the new
+ * indent, so each line keeps its depth below it; its `@id`, metadata and
+ * dependencies go as they are, and its own `@parent` is set to the new parent
+ * or dropped. Where it was, a `[>]` line stays ({@link buildMoveStub}, as the
+ * extension's *Move Task to File…* leaves), with a new id and
+ * `@movedTo:<id>`, and the task's `@session` and `@parent`, so the file still
+ * says where the task was. Refuses a place inside the task itself, and a move
+ * that closes a dependency loop (blocking is inherited through nesting) that
+ * the file didn't already have. A move that would change nothing leaves no line.
+ */
+export function moveTask(
+    lines: readonly string[],
+    id: string,
+    parentId: string | undefined,
+    deps: OpsDeps,
+    outside: readonly OutsideFile[] = [],
+): OpResult {
+    const tree = buildTaskTree(lines);
+    const node = findNode(tree, id);
+    const where = parentId === undefined ? 'to the root' : `under ${parentId}`;
+    if (parentId !== undefined && isAncestorOrSelf(node, findNode(tree, parentId))) {
+        throw new TaskOpError(
+            parentId === id
+                ? `can't move ${id} under itself`
+                : `can't move ${id} under ${parentId}, which is inside it`,
+        );
+    }
+    const start = node.task.line;
+    const end = subtreeEnd(tree, node);
+    /** The file with the task's run of lines cut out and `left` in its place, and the run put back where it goes. */
+    const moved = (left: readonly string[]) => {
+        const rest = [...lines.slice(0, start), ...left, ...lines.slice(end + 1)];
+        const restTree = buildTaskTree(rest);
+        const parent = parentId === undefined ? undefined : findNode(restTree, parentId);
+        const { at, indent, parentRef } = placement(restTree, parent);
+        const block = dedentBlock(lines.slice(start, end + 1), node.task.indent).map((l) =>
+            l === '' ? l : `${indent}${l}`,
+        );
+        const head = block[0] as string;
+        if (parentRef) block[0] = setMetadataEntry(head, 'parent', parentRef);
+        else if (node.task.metadata.has('parent')) block[0] = removeMetadataEntry(head, 'parent');
+        rest.splice(at, 0, ...block);
+        return rest;
+    };
+    const same = moved([]);
+    if (same.length === lines.length && same.every((l, i) => l === lines[i])) {
+        return { lines: [...lines], id, changed: false };
+    }
+
+    let stub = buildMoveStub(node.task, freshId(tree, deps), deps.now());
+    for (const key of [SESSION_KEY, 'parent']) {
+        const value = node.task.metadata.get(key);
+        if (value) stub = setMetadataEntry(stub, key, value);
+    }
+    const next = moved([stub]);
+    const before = loopsIn(withOutside(tree, outside));
+    for (const [edge, loop] of loopsIn(withOutside(buildTaskTree(next), outside))) {
+        if (!before.has(edge)) {
+            throw new TaskOpError(`can't move ${id} ${where}: that closes a loop, ${loop}`);
+        }
+    }
+    return { lines: next, id, changed: true };
 }
 
 /** Drop `offIds` from `id`'s `@dependsOn`; the key goes with the last one. */

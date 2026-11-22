@@ -15,7 +15,27 @@ import { outsideFileOf, pathTo, type TaskTree, type TreeNode } from '../lib/task
 const MAX_LIST_INDENT = 4;
 
 export function label(node: TreeNode): string {
-    return `[${GLYPH[node.task.marker]}] ${node.id ?? '(no id)'} ${node.task.content}`;
+    const to = node.task.marker === 'moved' ? node.task.metadata.get('movedTo') : undefined;
+    const moved = to ? `  (moved to ${to})` : '';
+    return `[${GLYPH[node.task.marker]}] ${node.id ?? '(no id)'} ${node.task.content}${moved}`;
+}
+
+/** The `[>]` lines whose `@movedTo` names `node`, in the file and the ones beside it: where it was. */
+function movedFrom(tree: TaskTree, node: TreeNode): TreeNode[] {
+    if (!node.id) return [];
+    const beside = tree.outside?.files.flatMap((f) => f.tree.nodes) ?? [];
+    return [...tree.nodes, ...beside].filter(
+        (n) => n.task.marker === 'moved' && n.task.metadata.get('movedTo') === node.id,
+    );
+}
+
+/** A `[>]` by its id, and the task it sits under: the context its task was in. */
+function movedFromLine(tree: TaskTree, stub: TreeNode): string {
+    const file = outsideFileOf(tree, stub);
+    const where = stub.parent
+        ? `under ${labelIn(tree, stub.parent)}`
+        : `at the top level${file ? ` of ${path.basename(file)}` : ''}`;
+    return `[${GLYPH.moved}] ${stub.id ?? '(no id)'} ${where}`;
 }
 
 /** `  (waits on a, b)` after an open task something still blocks, else nothing. */
@@ -70,7 +90,8 @@ export function formatTrail(trail: Trail, session: string, tree: TaskTree): stri
 
 /**
  * `show`: the path down to `node`, what it depends on and what depends on it,
- * what a task above it makes it wait on, then its children.
+ * what a task above it makes it wait on, where it was before a move, then its
+ * children.
  */
 export function formatShow(tree: TaskTree, node: TreeNode): string {
     const path = pathTo(node);
@@ -88,6 +109,11 @@ export function formatShow(tree: TaskTree, node: TreeNode): string {
     if (needed.length > 0) {
         out.push('needed by:');
         for (const d of needed) out.push(`    ${labelIn(tree, d)}`);
+    }
+    const from = movedFrom(tree, node);
+    if (from.length > 0) {
+        out.push('moved from:');
+        for (const s of from) out.push(`    ${movedFromLine(tree, s)}`);
     }
     out.push(node.children.length > 0 ? 'children:' : 'no children');
     for (const c of node.children) out.push(`    ${label(c)}${waitNote(tree, c)}`);

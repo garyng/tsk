@@ -9,6 +9,7 @@ import {
     focusTask,
     handOverSession,
     linkTask,
+    moveTask,
     type OpsDeps,
     parkTask,
     removeDependencies,
@@ -290,6 +291,117 @@ describe('addDependencies / removeDependencies and linkTask', () => {
         expect(linked[0]).toBe('- [ ] a [[plans/x.md]] <!-- @id:a -->');
         expect(linkTask(linked, 'a', 'plans/x.md').changed).toBe(false);
         expect(() => linkTask(lines, 'a', 'bad]]path')).toThrow(/not a linkable path/);
+    });
+});
+
+describe('moveTask', () => {
+    const file = [
+        '- [ ] old root <!-- @id:o -->',
+        '  - [/] mover <!-- @id:m @dependsOn:x @session:s -->',
+        '    - a note',
+        '',
+        '    - [ ] child <!-- @id:c -->',
+        '  - [ ] stays <!-- @id:s -->',
+        '- [ ] new root <!-- @id:n -->',
+        '  - [ ] first <!-- @id:f -->',
+        '- [ ] x <!-- @id:x -->',
+        '',
+    ];
+    const at = (n: number, id: string) =>
+        `@id:id0000${n} @movedTo:${id} @moved:2026-10-19T10:00:0${n}+00:00`;
+
+    it('moves a task with its notes and children to be the last child, and leaves a [>] where it was', () => {
+        expect(moveTask(file, 'm', 'n', fakeDeps())).toEqual({
+            id: 'm',
+            changed: true,
+            lines: [
+                '- [ ] old root <!-- @id:o -->',
+                `  - [>] mover <!-- ${at(1, 'm')} @session:s -->`,
+                '  - [ ] stays <!-- @id:s -->',
+                '- [ ] new root <!-- @id:n -->',
+                '  - [ ] first <!-- @id:f -->',
+                '  - [/] mover <!-- @id:m @dependsOn:x @session:s -->',
+                '    - a note',
+                '',
+                '    - [ ] child <!-- @id:c -->',
+                '- [ ] x <!-- @id:x -->',
+                '',
+            ],
+        });
+    });
+
+    it('moves one to the root, at the end before the trailing blank lines, and one under a root deeper', () => {
+        const rooted = moveTask(file, 'c', undefined, fakeDeps()).lines;
+        expect(rooted[4]).toBe(`    - [>] child <!-- ${at(1, 'c')} -->`);
+        expect(rooted.slice(-3)).toEqual([
+            '- [ ] x <!-- @id:x -->',
+            '- [ ] child <!-- @id:c -->',
+            '',
+        ]);
+        const deeper = moveTask(file, 'f', 'c', fakeDeps()).lines;
+        expect(deeper[5]).toBe('      - [ ] first <!-- @id:f -->');
+        expect(deeper[8]).toBe(`  - [>] first <!-- ${at(1, 'f')} -->`);
+        expect(buildTaskTree(deeper).byId.get('f')?.parent?.id).toBe('c');
+    });
+
+    it('goes flat with @parent past the cap, and takes the flat sidetracks after it along', () => {
+        const deps = fakeDeps();
+        const deep = [
+            '- [ ] l0 <!-- @id:l0 -->',
+            '  - [ ] l1 <!-- @id:l1 -->',
+            '    - [ ] l2 <!-- @id:l2 -->',
+            '      - [ ] l3 <!-- @id:l3 -->',
+            '      - [ ] past the cap <!-- @id:p @parent:l3 -->',
+            '      - [ ] its sidetrack <!-- @id:q @parent:p -->',
+            '- [ ] r <!-- @id:r -->',
+        ];
+        const out = moveTask(deep, 'p', 'r', deps).lines;
+        expect(out.slice(4)).toEqual([
+            // The [>] keeps the task's @parent, so it stays under l3.
+            `      - [>] past the cap <!-- ${at(1, 'p')} @parent:l3 -->`,
+            '- [ ] r <!-- @id:r -->',
+            '  - [ ] past the cap <!-- @id:p -->',
+            '  - [ ] its sidetrack <!-- @id:q @parent:p -->',
+        ]);
+        const back = moveTask(out, 'p', 'l3', deps).lines;
+        expect(back.slice(5, 7)).toEqual([
+            '      - [ ] past the cap <!-- @id:p @parent:l3 -->',
+            '      - [ ] its sidetrack <!-- @id:q @parent:p -->',
+        ]);
+        const tree = buildTaskTree(back);
+        expect(tree.byId.get('l3')?.children.map((c) => c.id)).toEqual(['id00001', 'p']);
+        expect(tree.byId.get('q')?.parent?.id).toBe('p');
+        expect(tree.byId.get('r')?.children.map((c) => c.task.raw)).toEqual([
+            `  - [>] past the cap <!-- ${at(2, 'p')} -->`,
+        ]);
+    });
+
+    it('refuses a place inside the task itself, or an unknown one', () => {
+        const deps = fakeDeps();
+        expect(() => moveTask(file, 'm', 'm', deps)).toThrow("can't move m under itself");
+        expect(() => moveTask(file, 'm', 'c', deps)).toThrow(
+            "can't move m under c, which is inside it",
+        );
+        expect(() => moveTask(file, 'm', 'zz', deps)).toThrow(/no task with @id:zz/);
+        expect(() => moveTask(file, 'zz', 'n', deps)).toThrow(/no task with @id:zz/);
+    });
+
+    it('refuses a move that closes a loop, and not one the file already had', () => {
+        // m waits on x: under m, x would wait on itself.
+        expect(() => moveTask(file, 'x', 'm', fakeDeps())).toThrow(
+            "can't move x under m: that closes a loop, m → x, which is inside m",
+        );
+        const looped = [
+            ...file.slice(0, -1),
+            '- [ ] y <!-- @id:y @dependsOn:z -->',
+            '- [ ] z <!-- @id:z @dependsOn:y -->',
+            '',
+        ];
+        expect(moveTask(looped, 'f', 'o', fakeDeps()).changed).toBe(true);
+    });
+
+    it('changes nothing, and leaves no [>], for a task already where it would go', () => {
+        expect(moveTask(file, 'f', 'n', fakeDeps())).toMatchObject({ changed: false, lines: file });
     });
 });
 

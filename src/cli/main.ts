@@ -20,6 +20,7 @@ import {
     finishTask,
     focusTask,
     linkTask,
+    moveTask,
     type OpResult,
     type OpsDeps,
     parkTask,
@@ -36,6 +37,7 @@ import {
     type TreeNode,
 } from '../lib/task-tree';
 import { commitTaskFile } from './commit';
+import { copyClicked } from './copy-clicked';
 import { formatList, formatReady, formatShow, formatTrail, label } from './format';
 import { selectClicked, type Tmux } from './select-clicked';
 import { sessionStart } from './session-hook';
@@ -71,6 +73,9 @@ export const USAGE = `tsk: track work in a .tsk file
                                     or the whole file (--all)
   tsk link <id> <path>              add a [[path]] link to the task
   tsk reword <id> <text>            change the task's text; its [[links]] and metadata stay
+  tsk move <id> --under <id> | --root
+                                    move <id>, with everything under it, to be the last child of
+                                    --under, or a new root; its id, metadata and deps stay
   tsk show <id> [--tui]             a task, the path down to it, and its children
                                     (--tui: select it in the TUI beside this Claude instead)
   tsk ls [--all]                    this session's tasks in their tree (--all: every task)
@@ -84,6 +89,9 @@ export const USAGE = `tsk: track work in a .tsk file
   tsk select-clicked --pane=<%n> --client=<name> --column=<n> --line=<text> [--hyperlink=<uri>]
                                     tmux's Ctrl+Click: select the tsk:<id> under the mouse in the
                                     TUI beside that pane
+  tsk copy-clicked --client=<name> --column=<n> --line=<text> [--hyperlink=<uri>]
+                                    tmux's Alt+Click: copy the tsk:<id> under the mouse, whole, to
+                                    that client's clipboard
 
 options:
   --file <path>     the .tsk file (or TSK_FILE; default: the nearest ${DEFAULT_FILE_NAME} above the working directory)
@@ -99,7 +107,7 @@ export interface CliIo {
     readonly deps?: OpsDeps;
     /** The output is a terminal: each task's id is printed as a coloured `tsk:<id>` (`terminal-ids.ts`). */
     readonly terminal?: boolean;
-    /** Runs tmux, for `select-clicked` and `tmux-pane`; tests stand one in. */
+    /** Runs tmux, for `select-clicked`, `copy-clicked` and `tmux-pane`; tests stand one in. */
     readonly tmux?: Tmux;
     /** How to run this tsk again (node and the bundle), for the pane `tmux-pane` opens. */
     readonly self?: readonly string[];
@@ -192,6 +200,15 @@ export async function main(given: CliIo): Promise<number> {
             }
             const click = { pane, client, column, line, hyperlink: values.hyperlink || undefined };
             return await selectClicked(click, io);
+        }
+        if (command === 'copy-clicked') {
+            const { client, line } = values;
+            const column = Number(values.column);
+            if (!client || line === undefined || !Number.isInteger(column)) {
+                throw new UsageError('copy-clicked: needs --client, --column and --line');
+            }
+            const click = { client, column, line, hyperlink: values.hyperlink || undefined };
+            return await copyClicked(click, io);
         }
         const file = resolveFile(values.file, io.env, io.cwd);
         const session = resolveSession(values.session, io.env);
@@ -373,6 +390,17 @@ export async function main(given: CliIo): Promise<number> {
                 const id = arg(0, 'the task id');
                 const text = [arg(1, 'the new text'), ...args.slice(2)].join(' ');
                 await change((lines) => rewordTask(lines, id, text), 'reworded');
+                return 0;
+            }
+            case 'move': {
+                const id = arg(0, 'the task id');
+                if (Boolean(values.root) === (values.under !== undefined)) {
+                    throw new UsageError('move: needs one of --under <id> and --root');
+                }
+                const parentId = values.root ? undefined : values.under;
+                await change((lines) => moveTask(lines, id, parentId, deps, outside()), 'moved', {
+                    parent: true,
+                });
                 return 0;
             }
             case 'tui': {

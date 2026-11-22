@@ -197,6 +197,84 @@ describe('tsk command line', () => {
         expect((await tsk('reword nope x')).err).toBe('tsk: no task with @id:nope');
     });
 
+    it('moves a task and what is under it, keeping its id; under a task, or to the root', async () => {
+        await tsk('add "old root" --root');
+        await tsk('add "mover" --under t0000001');
+        await tsk('add "its child" --under t0000002');
+        await tsk('add "new root" --root');
+        expect((await tsk('move t0000002 --under t0000004')).out).toBe(
+            'moved  [ ] t0000002 mover  (under t0000004)',
+        );
+        const where = () =>
+            tasks().map((t) => [
+                t.indent.length,
+                t.marker,
+                t.metadata.get('id'),
+                t.metadata.get('movedTo'),
+            ]);
+        expect(where()).toEqual([
+            [0, 'todo', 't0000001', undefined],
+            [2, 'moved', 't0000005', 't0000002'],
+            [0, 'todo', 't0000004', undefined],
+            [2, 'todo', 't0000002', undefined],
+            [4, 'todo', 't0000003', undefined],
+        ]);
+        expect(tasks()[1]?.metadata.get('session')).toBe('sess0001');
+        expect((await tsk('move t0000003 --root')).out).toBe('moved  [ ] t0000003 its child');
+        expect(where().slice(-2)).toEqual([
+            [4, 'moved', 't0000006', 't0000003'],
+            [0, 'todo', 't0000003', undefined],
+        ]);
+        expect((await tsk('move t0000003 --root')).out).toMatch(/^moved \(no change\)/);
+        expect(tasks()).toHaveLength(6);
+    });
+
+    it('needs one place to move to, and refuses one inside the task', async () => {
+        await tsk('add "a" --root');
+        await tsk('add "b" --under t0000001');
+        for (const flags of ['', '--root --under t0000002']) {
+            expect(await tsk(`move t0000001 ${flags}`)).toMatchObject({
+                code: 1,
+                err: 'tsk: move: needs one of --under <id> and --root',
+            });
+        }
+        expect((await tsk('move t0000001 --under t0000002')).err).toBe(
+            "tsk: can't move t0000001 under t0000002, which is inside it",
+        );
+        expect((await tsk('move --root')).err).toBe('tsk: move: missing the task id');
+    });
+
+    it('says where a [>] went, and where a task was before each move', async () => {
+        await tsk('add "old root" --root');
+        await tsk('add "mover" --under t0000001');
+        await tsk('add "new root" --root');
+        await tsk('move t0000002 --under t0000003');
+        await tsk('move t0000003 --under t0000001');
+        expect((await tsk('ls --all')).out).toBe(
+            [
+                '[ ] t0000001 old root',
+                '  [>] t0000004 mover  (moved to t0000002)',
+                '  [ ] t0000003 new root',
+                '    [ ] t0000002 mover',
+                '[>] t0000005 new root  (moved to t0000003)',
+            ].join('\n'),
+        );
+        expect((await tsk('show t0000002')).out).toContain(
+            'moved from:\n    [>] t0000004 under [ ] t0000001 old root\nno children',
+        );
+        expect((await tsk('show t0000003')).out).toContain(
+            'moved from:\n    [>] t0000005 at the top level\nchildren:',
+        );
+        // The extension's Move Task to File… leaves its [>] in the file the task left.
+        fs.writeFileSync(
+            path.join(dir, 'stack.tsk'),
+            '- [>] new root <!-- @id:stub0001 @movedTo:t0000003 -->\n',
+        );
+        expect((await tsk('show t0000003')).out).toContain(
+            '    [>] t0000005 at the top level\n    [>] stub0001 at the top level of stack.tsk\n',
+        );
+    });
+
     it('keeps several dependencies, drops one, and refuses a loop', async () => {
         for (const t of ['a', 'b', 'c']) await tsk(`add "${t}" --root`);
         expect((await tsk('dep t0000003 --on t0000001 --on t0000002')).out).toBe(
@@ -540,6 +618,79 @@ describe('tsk select-clicked', () => {
             err: () => {},
         });
         expect(outside).toBe(1);
+    });
+});
+
+describe('tsk copy-clicked', () => {
+    const socket = '/tmp/tmux-test/default';
+    /** An Alt+Click from client /dev/pts/3. */
+    const click = async (line: string, column: number, extra: string[] = [], env = {}) => {
+        const out: string[] = [];
+        const err: string[] = [];
+        const tmux: string[][] = [];
+        const code = await main({
+            argv: [
+                'copy-clicked',
+                '--client=/dev/pts/3',
+                `--column=${column}`,
+                `--line=${line}`,
+                ...extra,
+            ],
+            env: { TMUX: `${socket},123,0`, ...env },
+            // tmux runs it in its own working directory, where there's no claude.tsk.
+            cwd: os.tmpdir(),
+            out: (t) => out.push(t),
+            err: (t) => err.push(t),
+            tmux: async (s, args) => {
+                tmux.push([s, ...args]);
+                return '';
+            },
+        });
+        return { code, out: out.join('\n'), err: err.join('\n'), tmux };
+    };
+    const copied = (ref: string) => [
+        [socket, 'set-buffer', '-w', '-t', '/dev/pts/3', '--', ref],
+        [socket, 'display-message', '-l', '-c', '/dev/pts/3', `copied ${ref}`],
+    ];
+
+    it('copies the tsk:<id> under the mouse, whole, to the clicking client', async () => {
+        // On the colon and on the id's last character: a double-click there would take the id alone.
+        for (const column of [9, 17]) {
+            expect(await click('- see tsk:t0000001 for it', column)).toEqual({
+                code: 0,
+                out: 'copied tsk:t0000001',
+                err: '',
+                tmux: copied('tsk:t0000001'),
+            });
+        }
+    });
+
+    it("takes the id from the extension's link under the mouse", async () => {
+        const r = await click('[ ] t0000001 the plan', 4, [
+            '--hyperlink=vscode://garyng.tsk/open?id=t0000001',
+        ]);
+        expect(r.tmux).toEqual(copied('tsk:t0000001'));
+    });
+
+    it('does nothing for a click on no task', async () => {
+        expect(await click('- see tsk:t0000001 for it', 2, ['--hyperlink='])).toEqual({
+            code: 0,
+            out: '',
+            err: '',
+            tmux: [],
+        });
+    });
+
+    it('needs what tmux passes, and tmux', async () => {
+        expect(await click('tsk:t0000001', Number.NaN)).toMatchObject({
+            code: 1,
+            err: expect.stringMatching(/^tsk: copy-clicked: needs/),
+        });
+        expect(await click('tsk:t0000001', 0, [], { TMUX: undefined })).toMatchObject({
+            code: 1,
+            err: 'tsk: copy-clicked: TMUX is unset',
+            tmux: [],
+        });
     });
 });
 
